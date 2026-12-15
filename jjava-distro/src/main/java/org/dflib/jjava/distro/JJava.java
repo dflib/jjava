@@ -64,6 +64,7 @@ public class JJava {
                 .extensionsEnabled(Env.extensionsEnabled())
                 .compilerOpts(Env.compilerOpts())
                 .timeout(timeout.time, timeout.timeUnit)
+                .stackTraceCellLocations(Env.stackTraceCellLocations())
 
                 .lineMagic("load", new LoadMagic())
                 .lineMagic("classpath", new ClasspathMagic())
