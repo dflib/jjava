@@ -67,6 +67,33 @@ public class JavaKernelErrorFormattingTest {
     }
 
     @Test
+    public void completeCauseChainIsRendered() {
+        executeOk(
+                "void root() { throw new UnsupportedOperationException(\"root\"); }",
+                "void middle() {",
+                "    try {",
+                "        root();",
+                "    } catch (RuntimeException e) {",
+                "        throw new IllegalArgumentException(\"middle\", e);",
+                "    }",
+                "}");
+
+        List<String> traceback = executeFailing(
+                "try {",
+                "    middle();",
+                "} catch (RuntimeException e) {",
+                "    throw new IllegalStateException(\"top\", e);",
+                "}");
+
+        assertEquals("java.lang.IllegalStateException: top", traceback.get(0));
+        int middle = traceback.indexOf("Caused by: java.lang.IllegalArgumentException: middle");
+        int root = traceback.indexOf("Caused by: java.lang.UnsupportedOperationException: root");
+        assertTrue(0 < middle && middle < root, "Causes missing or out of order:\n" + String.join("\n", traceback));
+        assertTrue(traceback.subList(root, traceback.size()).stream().anyMatch(l -> l.startsWith("\tat .root(")),
+                "Missing frame of the root cause:\n" + String.join("\n", traceback));
+    }
+
+    @Test
     public void exceptionWithCyclicCauseChainIsReported() {
         List<String> traceback = executeFailing(
                 "RuntimeException first = new RuntimeException(\"first\");",

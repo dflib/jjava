@@ -3,6 +3,7 @@ package org.dflib.jjava.kernel;
 import jdk.jshell.DeclarationSnippet;
 import jdk.jshell.EvalException;
 import jdk.jshell.JShell;
+import jdk.jshell.JShellException;
 import jdk.jshell.Snippet;
 import jdk.jshell.SnippetEvent;
 import jdk.jshell.SourceCodeAnalysis;
@@ -127,8 +128,9 @@ public class JavaKernel extends BaseKernel {
             return formatEvaluationTimeoutException((EvaluationTimeoutException) e);
         } else if (e instanceof EvaluationInterruptedException) {
             return formatEvaluationInterruptedException((EvaluationInterruptedException) e);
-        } else if (e instanceof RuntimeException && e.getCause() instanceof EvalException) {
-            return formatEvalException((EvalException) e.getCause());
+        } else if (e instanceof RuntimeException && e.getCause() instanceof JShellException) {
+            // CodeEvaluator wraps the checked exceptions that JShell reports for a snippet
+            return formatError(e.getCause());
         } else {
             return new ArrayList<>(super.formatError(e));
         }
@@ -182,28 +184,39 @@ public class JavaKernel extends BaseKernel {
     private List<String> formatEvalException(EvalException e) {
         List<String> fmt = new ArrayList<>();
 
-        String actualExceptionName = e.getExceptionClassName();
-        fmt.add(errorStyler.secondary(actualExceptionName + ": " + e.getMessage()));
-        for (StackTraceElement element : e.getStackTrace()) {
-            fmt.add(errorStyler.secondary("\tat " + element));
+        // JShell builds this chain from the one JJavaExecutionControl reports, which is free of cycles. Its causes are
+        // EvalExceptions, or UnresolvedReferenceExceptions where user code caught one and wrapped it.
+        String prefix = "";
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            String message = t instanceof UnresolvedReferenceException
+                    ? unresolvedReferenceMessage((UnresolvedReferenceException) t)
+                    : t.getMessage();
+
+            fmt.add(errorStyler.secondary(prefix + exceptionClassName(t) + (message != null ? ": " + message : "")));
+            for (StackTraceElement element : t.getStackTrace()) {
+                fmt.add(errorStyler.secondary("\tat " + element));
+            }
+
+            prefix = "Caused by: ";
         }
 
-        formatEvalExceptionCause((EvalException) e.getCause(), fmt);
         return fmt;
     }
 
-    private void formatEvalExceptionCause(EvalException e, List<String> fmt) {
-        if (e == null) {
-            return;
-        }
+    private static String exceptionClassName(Throwable t) {
+        return t instanceof EvalException
+                ? ((EvalException) t).getExceptionClassName()
+                : t.getClass().getName();
+    }
 
-        String actualExceptionName = e.getExceptionClassName();
-        fmt.add(errorStyler.secondary("Caused by: " + actualExceptionName + ": " + e.getMessage()));
-        for (StackTraceElement element : e.getStackTrace()) {
-            fmt.add(errorStyler.secondary("\tat " + element));
-        }
-        
-        formatEvalExceptionCause((EvalException) e.getCause(), fmt);
+    private String unresolvedReferenceMessage(UnresolvedReferenceException e) {
+        // JShell's own message contains the whole snippet source, which would break up the traceback
+        DeclarationSnippet snippet = e.getSnippet();
+        String dependencies = snippet != null
+                ? jShell.unresolvedDependencies(snippet).collect(Collectors.joining(", "))
+                : "";
+
+        return dependencies.isEmpty() ? e.getMessage() : "Unresolved dependencies: " + dependencies;
     }
 
     private List<String> formatUnresolvedReferenceException(UnresolvedReferenceException e) {
