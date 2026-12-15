@@ -67,6 +67,13 @@ public class JavaKernelErrorFormattingTest {
     }
 
     @Test
+    public void literalNullMessageIsKept() {
+        List<String> traceback = executeFailing("throw new IllegalArgumentException(\"null\");");
+
+        assertEquals("java.lang.IllegalArgumentException: null", traceback.get(0));
+    }
+
+    @Test
     public void completeCauseChainIsRendered() {
         executeOk(
                 "void root() { throw new UnsupportedOperationException(\"root\"); }",
