@@ -23,6 +23,7 @@ public abstract class JavaKernelBuilder<
     protected long timeoutDuration;
     protected TimeUnit timeoutUnit;
     protected final List<String> compilerOpts;
+    protected boolean stackTraceCellLocations;
 
     protected JavaKernelBuilder() {
         this.compilerOpts = new ArrayList<>();
@@ -36,6 +37,16 @@ public abstract class JavaKernelBuilder<
     public B timeout(long timeoutDuration, TimeUnit timeoutUnit) {
         this.timeoutDuration = timeoutDuration;
         this.timeoutUnit = Objects.requireNonNull(timeoutUnit);
+        return (B) this;
+    }
+
+    /**
+     * Sets whether stack frames of cell code refer to the cell. If enabled, a frame shows the cell's execution count
+     * and the line within the cell, e.g. {@code .compute([5]:3)}. Otherwise, which is the default, it shows JShell's
+     * snippet ID and the line within the snippet, e.g. {@code .compute(#12:1)}.
+     */
+    public B stackTraceCellLocations(boolean stackTraceCellLocations) {
+        this.stackTraceCellLocations = stackTraceCellLocations;
         return (B) this;
     }
 
@@ -55,7 +66,7 @@ public abstract class JavaKernelBuilder<
     protected CodeEvaluator buildCodeEvaluator(String name) {
         long timeoutDuration = this.timeoutUnit != null ? this.timeoutDuration : -1;
         TimeUnit timeoutUnit = this.timeoutUnit != null ? this.timeoutUnit : TimeUnit.MILLISECONDS;
-        return new CodeEvaluator(name, timeoutDuration, timeoutUnit);
+        return new CodeEvaluator(name, timeoutDuration, timeoutUnit, stackTraceCellLocations);
     }
 
     protected MagicsResolver buildMagicsResolver(MagicTranspiler transpiler) {

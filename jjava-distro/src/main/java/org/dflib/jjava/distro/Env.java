@@ -24,6 +24,12 @@ final class Env {
     public static final String JJAVA_STARTUP_SCRIPT = "JJAVA_STARTUP_SCRIPT";
     public static final String JJAVA_LOAD_EXTENSIONS = "JJAVA_LOAD_EXTENSIONS";
 
+    /**
+     * Whether stack frames of cell code refer to the cell (execution count and line within the cell) instead of the
+     * JShell snippet. Off by default.
+     */
+    public static final String JJAVA_STACK_TRACE_CELL_LOCATIONS = "JJAVA_STACK_TRACE_CELL_LOCATIONS";
+
     // not used by JJava, but rather by the kernel launcher script
     public static final String JJAVA_JVM_OPTS = "JJAVA_JVM_OPTS";
 
@@ -32,9 +38,17 @@ final class Env {
     }
 
     public static boolean extensionsEnabled() {
-        String envValue = System.getenv(Env.JJAVA_LOAD_EXTENSIONS);
+        return flag(Env.JJAVA_LOAD_EXTENSIONS, true);
+    }
+
+    public static boolean stackTraceCellLocations() {
+        return flag(Env.JJAVA_STACK_TRACE_CELL_LOCATIONS, false);
+    }
+
+    private static boolean flag(String name, boolean defaultValue) {
+        String envValue = System.getenv(name);
         if (envValue == null) {
-            return true;
+            return defaultValue;
         }
 
         String envValueTrimmed = envValue.trim();

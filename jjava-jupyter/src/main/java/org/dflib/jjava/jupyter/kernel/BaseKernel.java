@@ -75,6 +75,11 @@ public abstract class BaseKernel {
     public static final String IS_COMPLETE_BAD = "invalid";
     public static final String IS_COMPLETE_MAYBE = "unknown";
 
+    /**
+     * Returned by {@link #getCurrentExecutionCount()} outside of an execute request.
+     */
+    public static final int NO_EXECUTION_COUNT = -1;
+
     // TODO: create some kind of metadata object to combine these properties?
     protected final String name;
     protected final String version;
@@ -91,6 +96,9 @@ public abstract class BaseKernel {
     protected final boolean extensionsEnabled;
     protected final StringStyler errorStyler;
     protected final AtomicInteger executionCount;
+
+    // read by nested evaluations as well, which run on another thread
+    private volatile int currentExecutionCount = NO_EXECUTION_COUNT;
 
     /**
      * Returns a non-null instance of the kernel associated with the current notebook. Throws an exception if called
@@ -224,6 +232,15 @@ public abstract class BaseKernel {
      * Evaluates the source code in a way appropriate for a given kernel subclass.
      */
     protected abstract Object doEval(String source);
+
+    /**
+     * Returns the execution count of the execute request being handled, or {@link #NO_EXECUTION_COUNT} outside of
+     * one, for example while startup scripts are evaluated. During an execute request, every evaluation sees the
+     * request's count: the one of the cell's code, and any nested one, such as one started by a magic.
+     */
+    protected int getCurrentExecutionCount() {
+        return currentExecutionCount;
+    }
 
     /**
      * Inspect the code to get things such as documentation for a function. This is
@@ -416,6 +433,7 @@ public abstract class BaseKernel {
 
         this.io.setJupyterInEnabled(request.isStdinEnabled());
 
+        this.currentExecutionCount = count;
         try {
             DisplayData out = evalBuilder(request.getCode()).resolveMagics().renderResults().eval();
 
@@ -433,6 +451,8 @@ public abstract class BaseKernel {
             error.setExecutionCount(count);
             env.publish(PublishError.of(e, this::formatError));
             env.defer().replyError(ExecuteReply.MESSAGE_TYPE.error(), error);
+        } finally {
+            this.currentExecutionCount = NO_EXECUTION_COUNT;
         }
     }
 

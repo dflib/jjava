@@ -32,6 +32,7 @@ import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -61,6 +62,9 @@ public class JavaKernel extends BaseKernel {
 
     private final JShell jShell;
     private final CodeEvaluator evaluator;
+
+    // the execution count of the last cell whose code was evaluated, see cellExecutionCount()
+    private final AtomicInteger lastCellExecutionCount = new AtomicInteger(NO_EXECUTION_COUNT);
 
     protected JavaKernel(
             String name,
@@ -243,7 +247,20 @@ public class JavaKernel extends BaseKernel {
 
     @Override
     protected Object doEval(String source) {
-        return evaluator.eval(jShell, source);
+        return evaluator.eval(jShell, source, cellExecutionCount());
+    }
+
+    /**
+     * Returns the execution count of the cell if the source to evaluate is the cell's code, or
+     * {@link #NO_EXECUTION_COUNT} if it is not. The first evaluation of an execute request is the one of the cell's
+     * code, with its magics resolved. Any further one is nested in it, e.g. by {@code %%time}, {@code %load} or
+     * {@code eval(...)}, and evaluates code whose lines are not the lines of the cell.
+     */
+    private int cellExecutionCount() {
+        int count = getCurrentExecutionCount();
+        return count != NO_EXECUTION_COUNT && lastCellExecutionCount.getAndSet(count) != count
+                ? count
+                : NO_EXECUTION_COUNT;
     }
 
     @Override
