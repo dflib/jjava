@@ -7,8 +7,11 @@ import org.dflib.jjava.jupyter.telemetry.TelemetryCollector;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -131,14 +134,24 @@ class JJavaExecutionControl extends DirectExecutionControl {
         return id;
     }
 
-    private RunException wrapInRunException(Throwable cause) {
-        if (cause instanceof SPIResolutionException) {
-            return new ResolutionException(((SPIResolutionException) cause).id(), cause.getStackTrace());
+    private RunException wrapInRunException(Throwable throwable) {
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        seen.add(throwable);
+        return wrapInRunException(throwable, seen);
+    }
+
+    private RunException wrapInRunException(Throwable throwable, Set<Throwable> seen) {
+        if (throwable instanceof SPIResolutionException) {
+            return new ResolutionException(((SPIResolutionException) throwable).id(), throwable.getStackTrace());
         }
 
-        UserException ue = new UserException(String.valueOf(cause.getMessage()), cause.getClass().getName(), cause.getStackTrace());
-        if (cause.getCause() != null) {
-            ue.initCause(wrapInRunException(cause.getCause()));
+        // keep a null message null, so that it is not rendered as "null"
+        UserException ue = new UserException(throwable.getMessage(), throwable.getClass().getName(), throwable.getStackTrace());
+
+        // a cause chain can be cyclic (a.initCause(b) with b caused by a): stop where it repeats
+        Throwable cause = throwable.getCause();
+        if (cause != null && seen.add(cause)) {
+            ue.initCause(wrapInRunException(cause, seen));
         }
         return ue;
     }
