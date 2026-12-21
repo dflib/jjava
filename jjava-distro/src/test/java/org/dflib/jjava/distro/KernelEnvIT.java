@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 public class KernelEnvIT extends ContainerizedKernelCase {
 
@@ -71,6 +72,22 @@ public class KernelEnvIT extends ContainerizedKernelCase {
         KernelRun run = executeInKernel(env, cell);
 
         run.cell(1).assertError("|   " + cell, "cannot find symbol");
+    }
+
+    @Test
+    public void stackTraceCellLocations_Default() throws Exception {
+        KernelRun run = executeInKernel("int zero = 0;\nint result = 1 / zero;");
+
+        run.cell(1).assertError("java.lang.ArithmeticException: / by zero", "\tat .(#");
+        assertFalse(run.cell(1).error().contains("([1]:"), run.cell(1).toString());
+    }
+
+    @Test
+    public void stackTraceCellLocations_Enable() throws Exception {
+        Map<String, String> env = Map.of(Env.JJAVA_STACK_TRACE_CELL_LOCATIONS, "1");
+        KernelRun run = executeInKernel(env, "int zero = 0;\nint result = 1 / zero;");
+
+        run.cell(1).assertError("java.lang.ArithmeticException: / by zero", "\tat .([1]:2)");
     }
 
     @Test

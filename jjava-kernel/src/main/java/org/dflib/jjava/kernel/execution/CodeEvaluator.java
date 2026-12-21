@@ -16,6 +16,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -43,13 +44,29 @@ public class CodeEvaluator {
     private final TimeUnit timeoutUnit;
     private final JJavaLoaderDelegate loaderDelegate;
     private final JJavaExecutionControl execControl;
+    private final boolean stackTraceCellLocations;
+
+    // by snippet ID: where the snippets of cells are located, see eval(JShell, String, int)
+    private final Map<String, CellLocation> cellLocations;
 
     public CodeEvaluator(String name, long timeoutDuration, TimeUnit timeoutUnit) {
+        this(name, timeoutDuration, timeoutUnit, false);
+    }
+
+    /**
+     * @param stackTraceCellLocations whether stack frames of cell code refer to the cell, see
+     *                                {@link #eval(JShell, String, int)}
+     */
+    public CodeEvaluator(String name, long timeoutDuration, TimeUnit timeoutUnit, boolean stackTraceCellLocations) {
         this.name = name;
         this.timeoutDuration = timeoutDuration;
         this.timeoutUnit = timeoutUnit;
         this.loaderDelegate = new JJavaLoaderDelegate();
         this.execControl = new JJavaExecutionControl(loaderDelegate, timeoutDuration, timeoutUnit);
+        this.stackTraceCellLocations = stackTraceCellLocations;
+
+        // concurrent: nested evaluations use it on the thread that runs the cell's code, not on the shell thread
+        this.cellLocations = new ConcurrentHashMap<>();
     }
 
     public void startThreadTelemetryCollection(TelemetryCollector<?> collector) {
@@ -68,16 +85,41 @@ public class CodeEvaluator {
     }
 
     public Object eval(JShell shell, String code) {
+        return eval(shell, code, BaseKernel.NO_EXECUTION_COUNT);
+    }
+
+    /**
+     * Evaluates the code, which may consist of several snippets.
+     *
+     * @param cellExecutionCount the execution count of the cell if the code is a cell's code, or
+     *                           {@link BaseKernel#NO_EXECUTION_COUNT} if it is not, for example because a magic
+     *                           evaluates it. If stack trace cell locations are enabled, the stack frames of the cell's
+     *                           code then refer to the cell: instead of the snippet ID and the line within the
+     *                           snippet, e.g. {@code .compute(#12:1)}, they show the execution count and the line
+     *                           within the cell, e.g. {@code .compute([5]:3)}.
+     */
+    public Object eval(JShell shell, String code, int cellExecutionCount) {
 
         SourceCodeAnalysis sca = shell.sourceCodeAnalysis();
 
         Object lastResult = null;
-        SourceCodeAnalysis.CompletionInfo info = sca.analyzeCompletion(code);
+        String remaining = code;
+        int remainingLineOffset = 0;
+        SourceCodeAnalysis.CompletionInfo info = sca.analyzeCompletion(remaining);
 
         while (info.completeness().isComplete()) {
 
-            lastResult = evalSingle(shell, info.source());
-            info = sca.analyzeCompletion(info.remaining());
+            // evalSingle strips the source, so the snippet's first line is the one after the leading line breaks
+            String source = info.source();
+            int leadingWhitespace = source.length() - source.stripLeading().length();
+            int lineOffset = remainingLineOffset + countLineBreaks(source, leadingWhitespace);
+            lastResult = evalSingle(shell, source, cellExecutionCount, lineOffset);
+
+            // info.source() may differ from the code it was made from (e.g. by an added semicolon), but
+            // info.remaining() is what follows that code
+            remainingLineOffset += countLineBreaks(remaining, remaining.length() - info.remaining().length());
+            remaining = info.remaining();
+            info = sca.analyzeCompletion(remaining);
         }
 
         if (info.completeness() != SourceCodeAnalysis.Completeness.EMPTY) {
@@ -87,9 +129,18 @@ public class CodeEvaluator {
         return lastResult;
     }
 
-    protected Object evalSingle(JShell shell, String code) {
+    /**
+     * Evaluates the code of a single snippet.
+     *
+     * @param cellExecutionCount see {@link #eval(JShell, String, int)}
+     * @param cellLineOffset     the number of the cell's lines before the snippet's first line
+     */
+    protected Object evalSingle(JShell shell, String code, int cellExecutionCount, int cellLineOffset) {
 
         List<SnippetEvent> events = shell.eval(code.strip());
+        if (stackTraceCellLocations && cellExecutionCount != BaseKernel.NO_EXECUTION_COUNT) {
+            recordCellLocations(events, new CellLocation(cellExecutionCount, cellLineOffset));
+        }
 
         Object result = null;
 
@@ -134,6 +185,10 @@ public class CodeEvaluator {
                 JShellException e = event.exception();
                 if (e != null) {
 
+                    if (stackTraceCellLocations) {
+                        relocateStackFrames(e);
+                    }
+
                     if (e instanceof EvalException) {
                         EvalException ee = (EvalException) e;
                         switch (ee.getExceptionClassName()) {
@@ -159,6 +214,65 @@ public class CodeEvaluator {
         }
 
         return result;
+    }
+
+    private void recordCellLocations(List<SnippetEvent> events, CellLocation location) {
+        for (SnippetEvent event : events) {
+
+            // Only the snippets created from the code have its location. Events with a cause are about other
+            // snippets: ones that the code overwrites, or dependent ones that JShell recompiles and that keep their
+            // IDs and locations.
+            if (event.causeSnippet() == null) {
+                cellLocations.put(event.snippet().id(), location);
+            }
+        }
+    }
+
+    /**
+     * Makes the stack frames of the exception and its causes refer to the cells of their snippets, where known.
+     */
+    private void relocateStackFrames(Throwable exception) {
+
+        // JShell builds this chain from the one that the execution control reports, which is free of cycles
+        for (Throwable t = exception; t != null; t = t.getCause()) {
+            StackTraceElement[] frames = t.getStackTrace();
+            for (int i = 0; i < frames.length; i++) {
+                frames[i] = relocate(frames[i]);
+            }
+            t.setStackTrace(frames);
+        }
+    }
+
+    private StackTraceElement relocate(StackTraceElement frame) {
+
+        // JShell names the file of a snippet's frame after the snippet ID, e.g. "#12"
+        String fileName = frame.getFileName();
+        CellLocation location = fileName != null && fileName.startsWith("#")
+                ? cellLocations.get(fileName.substring(1))
+                : null;
+
+        if (location == null) {
+            return frame;
+        }
+
+        int line = frame.getLineNumber();
+        return new StackTraceElement(
+                frame.getClassName(),
+                frame.getMethodName(),
+                "[" + location.executionCount + "]",
+                line > 0 ? location.lineOffset + line : line);
+    }
+
+    // counts the line breaks among the first "end" chars, like javac: "\n", "\r\n" and "\r"
+    private static int countLineBreaks(String s, int end) {
+        int count = 0;
+        for (int i = 0; i < end; i++) {
+            char c = s.charAt(i);
+            if (c == '\n' || (c == '\r' && (i + 1 == end || s.charAt(i + 1) != '\n'))) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /**
@@ -258,6 +372,19 @@ public class CodeEvaluator {
 
     public ClassLoader getClassLoader() {
         return loaderDelegate.getClassLoader();
+    }
+
+    private static final class CellLocation {
+
+        private final int executionCount;
+
+        // the number of the cell's lines before the snippet's first line
+        private final int lineOffset;
+
+        CellLocation(int executionCount, int lineOffset) {
+            this.executionCount = executionCount;
+            this.lineOffset = lineOffset;
+        }
     }
 
     static final class SimpleExecControlProvider implements ExecutionControlProvider {
