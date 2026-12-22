@@ -440,7 +440,7 @@ public abstract class BaseKernel {
         InspectRequest request = inspectRequestMessage.getContent();
         env.setBusyDeferIdle();
         try {
-            DisplayData inspection = this.inspect(request.getCode(), request.getCursorPos(), request.getDetailLevel() > 0);
+            DisplayData inspection = this.inspect(request.getCode(), toCharIndex(request.getCode(), request.getCursorPos()), request.getDetailLevel() > 0);
             env.reply(new InspectReply(inspection != null, DisplayData.emptyIfNull(inspection)));
         } catch (Throwable e) {
             env.replyError(InspectReply.MESSAGE_TYPE.error(), ErrorReply.of(e));
@@ -451,14 +451,29 @@ public abstract class BaseKernel {
         CompleteRequest request = completeRequestMessage.getContent();
         env.setBusyDeferIdle();
         try {
-            ReplacementOptions options = this.complete(request.getCode(), request.getCursorPos());
+            ReplacementOptions options = this.complete(request.getCode(), toCharIndex(request.getCode(), request.getCursorPos()));
             if (options == null)
                 env.reply(new CompleteReply(Collections.emptyList(), request.getCursorPos(), request.getCursorPos(), Collections.emptyMap()));
             else
-                env.reply(new CompleteReply(options.getReplacements(), options.getSourceStart(), options.getSourceEnd(), Collections.emptyMap()));
+                env.reply(new CompleteReply(
+                        options.getReplacements(),
+                        toCursorPos(request.getCode(), options.getSourceStart()),
+                        toCursorPos(request.getCode(), options.getSourceEnd()),
+                        Collections.emptyMap()));
         } catch (Throwable e) {
             env.replyError(CompleteReply.MESSAGE_TYPE.error(), ErrorReply.of(e));
         }
+    }
+
+    // Jupyter counts cursor positions in Unicode code points, and Java strings in chars, with two of them for an emoji
+
+    static int toCharIndex(String code, int cursorPos) {
+        int max = code.codePointCount(0, code.length());
+        return code.offsetByCodePoints(0, Math.max(0, Math.min(cursorPos, max)));
+    }
+
+    static int toCursorPos(String code, int charIndex) {
+        return code.codePointCount(0, Math.max(0, Math.min(charIndex, code.length())));
     }
 
     protected void handleHistoryRequest(ShellReplyEnvironment env, Message<HistoryRequest> historyRequestMessage) {
