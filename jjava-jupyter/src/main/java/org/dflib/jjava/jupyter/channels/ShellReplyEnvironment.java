@@ -7,6 +7,7 @@ public class ShellReplyEnvironment extends DefaultReplyEnvironment {
     private final StdinChannel stdin;
 
     private boolean requestShutdown = false;
+    private boolean abortQueued = false;
 
     protected ShellReplyEnvironment(ShellChannel shell, StdinChannel stdin, JupyterSocket iopub, MessageContext context) {
         super(shell, iopub, context);
@@ -25,6 +26,17 @@ public class ShellReplyEnvironment extends DefaultReplyEnvironment {
 
     public boolean isMarkedForShutdown() {
         return this.requestShutdown;
+    }
+
+    /**
+     * Asks the channel to abort the execute requests already queued behind the current one.
+     */
+    public void markForAbortQueued() {
+        this.abortQueued = true;
+    }
+
+    public boolean isMarkedForAbortQueued() {
+        return this.abortQueued;
     }
 
     public void writeToStdOut(String msg) {
