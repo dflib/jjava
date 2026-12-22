@@ -433,6 +433,9 @@ public abstract class BaseKernel {
             error.setExecutionCount(count);
             env.publish(PublishError.of(e, this::formatError));
             env.defer().replyError(ExecuteReply.MESSAGE_TYPE.error(), error);
+            if (request.shouldStopOnError()) {
+                env.markForAbortQueued();
+            }
         }
     }
 
