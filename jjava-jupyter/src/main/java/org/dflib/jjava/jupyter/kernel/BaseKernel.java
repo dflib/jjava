@@ -404,10 +404,14 @@ public abstract class BaseKernel {
 
         ExecuteRequest request = executeRequestMessage.getContent();
 
-        int count = executionCount.getAndIncrement();
+        // a silent request, or one not stored in the history, doesn't use up an execution count
+        boolean silent = request.isSilent();
+        int count = silent || !request.shouldStoreHistory() ? executionCount.get() : executionCount.getAndIncrement();
 
         env.setBusyDeferIdle();
-        env.publish(new PublishExecuteInput(request.getCode(), count));
+        if (!silent) {
+            env.publish(new PublishExecuteInput(request.getCode(), count));
+        }
 
         replaceOutputStreams(env);
 
@@ -419,7 +423,7 @@ public abstract class BaseKernel {
         try {
             DisplayData out = evalBuilder(request.getCode()).resolveMagics().renderResults().eval();
 
-            if (out != null) {
+            if (out != null && !silent) {
                 PublishExecuteResult result = new PublishExecuteResult(count, out);
                 env.publish(result);
             }
