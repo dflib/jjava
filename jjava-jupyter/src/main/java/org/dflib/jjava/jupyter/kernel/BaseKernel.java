@@ -462,14 +462,16 @@ public abstract class BaseKernel {
     }
 
     protected void handleHistoryRequest(ShellReplyEnvironment env, Message<HistoryRequest> historyRequestMessage) {
-        // If the manager is unset, short circuit and skip this message
+        env.setBusyDeferIdle();
+
+        // If the manager is unset, there is no history, but the frontend still waits for a reply
         HistoryManager manager = this.getHistoryManager();
         if (manager == null) {
+            env.reply(new HistoryReply(Collections.emptyList()));
             return;
         }
 
         HistoryRequest request = historyRequestMessage.getContent();
-        env.setBusyDeferIdle();
 
         Set<HistoryManager.ResultFlag> flags = EnumSet.noneOf(HistoryManager.ResultFlag.class);
         if (request.includeOutput()) flags.add(HistoryManager.ResultFlag.INCLUDE_OUTPUT);
