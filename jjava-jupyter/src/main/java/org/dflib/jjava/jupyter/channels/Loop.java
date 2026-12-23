@@ -67,6 +67,22 @@ public class Loop extends Thread {
 
     @Override
     public void run() {
+        try {
+            runLoop();
+        } finally {
+            // must be called even if the loop dies of an exception, as this is what closes the channel's socket
+            logger.debug("Running loop shutdown callback.");
+
+            if (onCloseCb != null) {
+                onCloseCb.run();
+                onCloseCb = null;
+            }
+        }
+
+        logger.info("Loop stopped.");
+    }
+
+    private void runLoop() {
         Runnable next;
         while (running) {
             long sleep;
@@ -98,15 +114,6 @@ public class Loop extends Thread {
                 running = false;
             }
         }
-
-        logger.debug("Running loop shutdown callback.");
-
-        if (onCloseCb != null) {
-            onCloseCb.run();
-            onCloseCb = null;
-        }
-
-        logger.info("Loop stopped.");
     }
 
     @Override

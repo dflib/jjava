@@ -195,8 +195,9 @@ public abstract class JupyterSocket extends ZMQ.Socket {
         }
     }
 
+    // synchronized, as the socket must not be closed in the middle of a send or a receive in another thread
     @Override
-    public void close() {
+    public synchronized void close() {
         super.close();
         this.closed = true;
     }

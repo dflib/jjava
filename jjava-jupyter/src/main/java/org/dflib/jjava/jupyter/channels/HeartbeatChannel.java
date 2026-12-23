@@ -63,25 +63,33 @@ public class HeartbeatChannel extends JupyterSocket {
         });
         this.pulse.onClose(() -> {
             logger.debug( "{} shutdown.", channelThreadName);
+            super.close();
             this.pulse = null;
         });
         this.pulse.start();
         logger.debug("Polling on {}", channelThreadName);
     }
 
+    /**
+     * Closes the channel. ZeroMQ sockets are not thread-safe, so if the channel's loop is running, it is only asked to
+     * stop, and closes the socket itself on the way out.
+     */
     @Override
     public void close() {
-        if (this.isBound())
-            this.pulse.shutdown();
+        Loop loop = this.pulse;
+        if (loop != null)
+            loop.shutdown();
 
-        super.close();
+        if (loop == null || loop == Thread.currentThread())
+            super.close();
     }
 
     @Override
     public void waitUntilClose() {
-        if (this.pulse != null) {
+        Loop loop = this.pulse;
+        if (loop != null) {
             try {
-                this.pulse.join();
+                loop.join();
             } catch (InterruptedException ignored) {
             }
         }
