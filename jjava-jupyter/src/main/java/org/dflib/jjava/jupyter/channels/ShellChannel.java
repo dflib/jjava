@@ -84,6 +84,7 @@ public class ShellChannel extends JupyterSocket {
 
         this.ioloop.onClose(() -> {
             logger.debug("{} shutdown.", channelThreadName);
+            super.close();
             this.ioloop = null;
         });
 
@@ -92,19 +93,26 @@ public class ShellChannel extends JupyterSocket {
         logger.debug("Polling on {}", channelThreadName);
     }
 
+    /**
+     * Closes the channel. ZeroMQ sockets are not thread-safe, so if the channel's loop is running, it is only asked to
+     * stop, and closes the socket itself on the way out.
+     */
     @Override
     public void close() {
-        if (this.isBound())
-            this.ioloop.shutdown();
+        Loop loop = this.ioloop;
+        if (loop != null)
+            loop.shutdown();
 
-        super.close();
+        if (loop == null || loop == Thread.currentThread())
+            super.close();
     }
 
     @Override
     public void waitUntilClose() {
-        if (this.ioloop != null) {
+        Loop loop = this.ioloop;
+        if (loop != null) {
             try {
-                this.ioloop.join();
+                loop.join();
             } catch (InterruptedException ignored) {
             }
         }

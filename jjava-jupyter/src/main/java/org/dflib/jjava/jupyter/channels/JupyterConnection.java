@@ -77,8 +77,20 @@ public class JupyterConnection {
         consumer.accept(this.iopub);
     }
 
+    /**
+     * Closes all the channels, and waits until they are closed. A channel with a loop is closed by the loop's thread
+     * after it is done with the current message.
+     */
     public void close() {
-        forEachSocket(JupyterSocket::close);
+        this.heartbeat.close();
+        this.shell.close();
+        this.control.close();
+        this.iopub.close();
+
+        // A cell may be waiting for user input, and "stdin" can't be closed until it stops. Closing the context is what
+        // interrupts the wait, but that in turn doesn't return until all the sockets are closed
+        new Thread(this.stdin::close, "Stdin-close").start();
+
         this.ctx.close();
     }
 
