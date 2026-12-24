@@ -22,10 +22,15 @@ public class HistoryReply implements ContentType<HistoryReply>, ReplyType<Histor
         return REQUEST_MESSAGE_TYPE;
     }
 
+    protected final String status = "ok";
     protected final List<HistoryEntry> history;
 
     public HistoryReply(List<HistoryEntry> history) {
         this.history = history;
+    }
+
+    public String getStatus() {
+        return status;
     }
 
     public List<HistoryEntry> getHistory() {

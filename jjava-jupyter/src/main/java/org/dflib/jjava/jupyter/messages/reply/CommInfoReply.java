@@ -35,6 +35,8 @@ public class CommInfoReply implements ContentType<CommInfoReply>, ReplyType<Comm
         }
     }
 
+    protected final String status = "ok";
+
     /**
      * A map of uuid to target_name for the comms
      */
@@ -42,6 +44,10 @@ public class CommInfoReply implements ContentType<CommInfoReply>, ReplyType<Comm
 
     public CommInfoReply(Map<String, CommInfo> comms) {
         this.comms = comms;
+    }
+
+    public String getStatus() {
+        return status;
     }
 
     public Map<String, CommInfo> getComms() {

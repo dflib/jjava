@@ -18,4 +18,10 @@ public class InterruptReply implements ContentType<InterruptReply>, ReplyType<In
     public MessageType<InterruptRequest> getRequestType() {
         return REQUEST_MESSAGE_TYPE;
     }
+
+    protected final String status = "ok";
+
+    public String getStatus() {
+        return status;
+    }
 }
