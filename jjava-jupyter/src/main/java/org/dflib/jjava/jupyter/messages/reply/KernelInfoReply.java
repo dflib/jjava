@@ -24,6 +24,8 @@ public class KernelInfoReply implements ContentType<KernelInfoReply>, ReplyType<
         return REQUEST_MESSAGE_TYPE;
     }
 
+    protected final String status = "ok";
+
     /**
      * Semantic version string. X.Y.Z
      */
@@ -63,6 +65,10 @@ public class KernelInfoReply implements ContentType<KernelInfoReply>, ReplyType<
         this.langInfo = langInfo;
         this.banner = banner;
         this.helpLinks = helpLinks;
+    }
+
+    public String getStatus() {
+        return status;
     }
 
     public String getProtocolVersion() {

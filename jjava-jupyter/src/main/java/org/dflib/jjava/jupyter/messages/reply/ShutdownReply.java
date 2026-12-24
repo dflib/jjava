@@ -22,10 +22,15 @@ public class ShutdownReply implements ContentType<ShutdownReply>, ReplyType<Shut
     public static final ShutdownReply SHUTDOWN_AND_RESTART = new ShutdownReply(true);
     public static final ShutdownReply SHUTDOWN = new ShutdownReply(false);
 
+    protected final String status = "ok";
     protected boolean restart;
 
     private ShutdownReply(boolean restart) {
         this.restart = restart;
+    }
+
+    public String getStatus() {
+        return status;
     }
 
     public boolean isRestart() {
